@@ -1,0 +1,103 @@
+#include <TM1637Display.h>
+
+// --- Hardware Pin Definitions ---
+#define CLK 10
+#define DIO 11
+#define LDR_PIN A2
+#define BUZ_PIN 3
+#define BTN_LEFT 8
+#define BTN_RIGHT 9
+
+// Initialize the 4-digit display
+TM1637Display display(CLK, DIO);
+
+// REQUIREMENT 1: Array of LED pins
+const int ledPins[] = {4, 5, 6, 7}; // Red, Green, Blue, Yellow
+const int numLeds = 4;
+
+// --- 7-Segment Hex Definitions ---
+// Segments are mapped to 8-bit hex values. 
+const uint8_t seg_nO[] = { 0x54, 0x3F, 0x00, 0x00 }; // 'n', 'O'
+const uint8_t seg_L[]  = { 0x38, 0x00, 0x00, 0x00 }; // 'L' (leftmost)
+const uint8_t seg_r[]  = { 0x00, 0x00, 0x00, 0x50 }; // 'r' (rightmost)
+const uint8_t seg_bO[] = { 0x00, 0x7C, 0x3F, 0x00 }; // 'b', 'O' (middle)
+const uint8_t seg_clear[] = { 0x00, 0x00, 0x00, 0x00 };
+
+// Non-blocking timer variables
+unsigned long previousMillis = 0;
+bool flashState = false;
+
+void setup() {
+  // REQUIREMENT 1: Loop used with the array
+  for(int i = 0; i < numLeds; i++) {
+    pinMode(ledPins[i], OUTPUT);
+  }
+  
+  // Rich shield buttons pull LOW when pressed
+  pinMode(BTN_LEFT, INPUT_PULLUP);
+  pinMode(BTN_RIGHT, INPUT_PULLUP);
+  pinMode(BUZ_PIN, OUTPUT);
+  
+  display.setBrightness(0x0f); // Maximum brightness
+}
+
+// REQUIREMENT 2: Custom Function
+// Centralizes logic to prevent LEDs from bleeding into different states
+void turnOffAllLEDs() {
+  for(int i = 0; i < numLeds; i++) {
+    digitalWrite(ledPins[i], LOW);
+  }
+}
+
+void loop() {
+  int ldrValue = analogRead(LDR_PIN);
+  unsigned long currentMillis = millis();
+
+  // Master Metronome: Toggles a boolean flag every 250ms for flashing/beeping
+  if (currentMillis - previousMillis >= 250) {
+    previousMillis = currentMillis;
+    flashState = !flashState;
+  }
+
+  // --- STATE 1: LDR LOW (Dark) ---
+  if (ldrValue < 500) { 
+    display.setSegments(seg_nO);
+    turnOffAllLEDs();
+    digitalWrite(ledPins[0], flashState); // Toggle Red LED (Index 0)
+    noTone(BUZ_PIN);
+  } 
+  // --- STATE 2: LDR HIGH (Bright) ---
+  else { 
+    // Read buttons (LOW means pressed due to pull-up resistors)
+    bool leftPressed = (digitalRead(BTN_LEFT) == LOW);
+    bool rightPressed = (digitalRead(BTN_RIGHT) == LOW);
+
+    // Order of operations: We MUST check "both" first. 
+    if (leftPressed && rightPressed) {
+      display.setSegments(seg_bO);
+      turnOffAllLEDs();
+      if (flashState) tone(BUZ_PIN, 1000); // Buzzer beeps in intervals
+      else noTone(BUZ_PIN);
+    } 
+    else if (leftPressed) {
+      display.setSegments(seg_L);
+      turnOffAllLEDs();
+      digitalWrite(ledPins[3], HIGH); // Solid Yellow LED (Index 3)
+      noTone(BUZ_PIN);
+    } 
+    else if (rightPressed) {
+      display.setSegments(seg_r);
+      turnOffAllLEDs();
+      digitalWrite(ledPins[0], HIGH); // Solid Red LED (Index 0)
+      noTone(BUZ_PIN);
+    } 
+    else {
+      // Idle sub-state: Wait for input & flash all LEDs
+      display.setSegments(seg_clear);
+      for(int i = 0; i < numLeds; i++) {
+        digitalWrite(ledPins[i], flashState);
+      }
+      noTone(BUZ_PIN);
+    }
+  }
+}
