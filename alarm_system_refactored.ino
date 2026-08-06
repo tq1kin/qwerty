@@ -21,10 +21,10 @@ const int numLeds = 4;
 
 // Drawing letters on a basic screen is hard. We have to tell it exactly 
 // which tiny lines to light up to make shapes that look like letters.
-const uint8_t seg_nO[] = { 0x54, 0x3F, 0x00, 0x00 }; // Draws "nO"
-const uint8_t seg_L[]  = { 0x38, 0x00, 0x00, 0x00 }; // Draws "L"
-const uint8_t seg_r[]  = { 0x00, 0x00, 0x00, 0x50 }; // Draws "r"
-const uint8_t seg_bO[] = { 0x00, 0x7C, 0x3F, 0x00 }; // Draws "bO"
+const uint8_t seg_nO[] = { 0x54, 0x3F, 0x00, 0x00 }; // Draws "nO" - Not ON
+const uint8_t seg_L[]  = { 0x38, 0x00, 0x00, 0x00 }; // Draws "L" - Left
+const uint8_t seg_r[]  = { 0x00, 0x00, 0x00, 0x50 }; // Draws "r" - Right
+const uint8_t seg_bO[] = { 0x00, 0x7C, 0x3F, 0x00 }; // Draws "bO" - BOTH ON
 const uint8_t seg_clear[] = { 0x00, 0x00, 0x00, 0x00 }; // Blank screen
 
 // These two variables act like a background stopwatch. 
@@ -94,14 +94,22 @@ void handleIdle() {
 
 
 // ==========================================
-// SETUP + MAIN PROGRAM
+// To review comments below for editing
+
 // Arduino still requires setup() to exist, and still calls it once, 
 // automatically, when the board powers on. Instead of writing a separate 
 // loop() function, we finish setup() with a standard "while (true)" loop 
 // that runs forever - this is what replaces loop(). The loop's only job
 // is to read the sensors/buttons and call the matching function above.
 // ==========================================
+
+// ==========================================
+// SETUP
+// void() setup is programmed to reset the Arduino and run once at startup. 
+// It is to reset all components on the board to OFF state
+// ==========================================
 void setup() {
+  Serial.begin(9600); // Initialize serial communication
   for (int i = 0; i < numLeds; i++) {   // array + loop: configure every LED pin
     pinMode(ledPins[i], OUTPUT);
   }
@@ -111,24 +119,82 @@ void setup() {
   pinMode(BUZ_PIN, OUTPUT);
 
   display.setBrightness(0x0f);
+}
+
+// ==========================================
+// MAIN LOOP
+// Arduino's own startup code calls main() automatically right after setup(),
+// so the function must still exist or the sketch won't compile. It's left
+// empty on purpose - the program never actually reaches it, because the
+// while(true) above never lets setup() return.
+// ==========================================
+void main() {
+  // Variable to store user input
+  int status = 0;
+  int input = 0;
+
+  // Check the internal clock to see how long the Arduino has been running
+  unsigned long currentMillis = millis();
+  handleIdle();
+
+  // THE METRONOME: Every 250 milliseconds, flip flashState back and forth.
+  if (currentMillis - previousMillis >= 250) {
+    previousMillis = currentMillis;
+    flashState = !flashState;
+  }
+
+  // Read how bright the room is (Lower number = darker room)
+  int ldrValue = analogRead(LDR_PIN);
+  
+  switch (ldrValue < 500)
+  {
+    case true:{
+      Serial.println("Do you want to force start the machine? Please input 1 for yes, 2 for no.");
+      input = Serial.parseInt();
+      while (input != 1 && input != 2) {        
+          Serial.println("Invalid input. Please input 1 for yes, 2 for no.");
+          input = Serial.parseInt();
+        }
+      if (input == 1)
+        {
+          Serial.println("Machine will be turned on according to the user's YES input.");
+        }
+        else if (input == 2)
+        {
+          Serial.println("Machine will not be turned on according to the user's NO input.");
+        }
+      }
+      break;
+      
+    case false:{
+      Serial.println("Sunlight detected, machine will be powered on, please press the buttons to continue.");
+      break;
+    }
+  }
 
   while (true) {
+    if (ldrValue < 500 && input == 1 || ldrValue >=500){
+    
     // Read how bright the room is (Lower number = darker room)
-    int ldrValue = analogRead(LDR_PIN);
+    int ldrValue2 = analogRead(LDR_PIN);
 
-    // Check the internal clock to see how long the Arduino has been running
-    unsigned long currentMillis = millis();
-
-    // THE METRONOME: Every 250 milliseconds, flip flashState back and forth.
-    if (currentMillis - previousMillis >= 250) {
-      previousMillis = currentMillis;
-      flashState = !flashState;
+    // LDR: Check LDR value to see if the room is dark. If it is, trigger the dark alert.
+    if (ldrValue2 < 500) {
+      handleDarkAlert(); // triggered: dark room
+      if (status != 1) {
+        Serial.println("Machine is not detecting any sunlight.");
+        status = 1;
+      }
     }
 
-    if (ldrValue < 500) {
-      handleDarkAlert();                // triggered: dark room
-    }
-    else {
+    else {      
+      if (status != 2) {
+        Serial.println("Sunlight detected, machine will be powered on, please press the buttons to continue.");
+        Serial.println("Press the left button to turn on the left light, press the right button to turn on the right light, or press both buttons to turn on both lights.");
+        status = 2;
+      }
+
+      // Read the buttons to see if either is pressed. LOW means pressed, HIGH means not pressed.
       bool leftPressed = (digitalRead(BTN_LEFT) == LOW);
       bool rightPressed = (digitalRead(BTN_RIGHT) == LOW);
 
@@ -147,11 +213,9 @@ void setup() {
       }
     }
   }
+  
+  else if (ldrValue < 500 && input == 2){
+    return; // Exit the main loop and terminate the program if the room is dark and the user chose not to force start
+    }
+  }
 }
-
-
-// Arduino's own startup code calls loop() automatically right after setup(),
-// so the function must still exist or the sketch won't compile. It's left
-// empty on purpose - the program never actually reaches it, because the
-// while(true) above never lets setup() return.
-void loop() {}
