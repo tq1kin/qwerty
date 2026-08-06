@@ -175,47 +175,48 @@ void main() {
   while (true) {
     if (ldrValue < 500 && input == 1 || ldrValue >=500){
     
-    // Read how bright the room is (Lower number = darker room)
-    int ldrValue2 = analogRead(LDR_PIN);
+      // Read how bright the room is (Lower number = darker room)
+      int ldrValue2 = analogRead(LDR_PIN);
 
-    // LDR: Check LDR value to see if the room is dark. If it is, trigger the dark alert.
-    if (ldrValue2 < 500) {
-      handleDarkAlert(); // triggered: dark room
-      if (status != 1) {
-        Serial.println("Machine is not detecting any sunlight.");
-        status = 1;
+      // LDR: Check LDR value to see if the room is dark. If it is, trigger the dark alert.
+      if (ldrValue2 < 500) {
+        handleDarkAlert(); // triggered: dark room
+        if (status != 1) {
+          Serial.println("Machine is not detecting any sunlight.");
+          status = 1;
+        }
+      }
+
+      else {      
+        if (status != 2) {
+          Serial.println("Sunlight detected, machine will be powered on, please press the buttons to continue.");
+          Serial.println("Press the left button to turn on the left light, press the right button to turn on the right light, or press both buttons to turn on both lights.");
+          status = 2;
+        }
+
+        // Read the buttons to see if either is pressed. LOW means pressed, HIGH means not pressed.
+        bool leftPressed = (digitalRead(BTN_LEFT) == LOW);
+        bool rightPressed = (digitalRead(BTN_RIGHT) == LOW);
+
+        // Check both first, or the right press gets missed
+        if (leftPressed && rightPressed) {
+          handleArmed();                  // triggered: both buttons
+        }
+        else if (leftPressed) {
+          handleLeftOnly();               // triggered: left button only
+        }
+        else if (rightPressed) {
+          handleRightOnly();              // triggered: right button only
+        }
+        else {
+          handleIdle();                   // triggered: nothing pressed
+        }
       }
     }
-
-    else {      
-      if (status != 2) {
-        Serial.println("Sunlight detected, machine will be powered on, please press the buttons to continue.");
-        Serial.println("Press the left button to turn on the left light, press the right button to turn on the right light, or press both buttons to turn on both lights.");
-        status = 2;
-      }
-
-      // Read the buttons to see if either is pressed. LOW means pressed, HIGH means not pressed.
-      bool leftPressed = (digitalRead(BTN_LEFT) == LOW);
-      bool rightPressed = (digitalRead(BTN_RIGHT) == LOW);
-
-      // Check both first, or the right press gets missed
-      if (leftPressed && rightPressed) {
-        handleArmed();                  // triggered: both buttons
-      }
-      else if (leftPressed) {
-        handleLeftOnly();               // triggered: left button only
-      }
-      else if (rightPressed) {
-        handleRightOnly();              // triggered: right button only
-      }
-      else {
-        handleIdle();                   // triggered: nothing pressed
-      }
-    }
-  }
   
-  else if (ldrValue < 500 && input == 2){
-    return; // Exit the main loop and terminate the program if the room is dark and the user chose not to force start
+    else if (ldrValue < 500 && input == 2){
+      handleIdle();
+      return; // Exit the main loop and terminate the program if the room is dark and the user chose not to force start
     }
   }
 }
