@@ -32,6 +32,13 @@ const uint8_t seg_clear[] = { 0x00, 0x00, 0x00, 0x00 }; // Blank screen
 unsigned long previousMillis = 0;
 bool flashState = false; 
 
+// ==========================================
+// GLOBAL VARIABLES
+// All variables defined here, outside of setup() and outside the while loop.
+// ==========================================
+
+int input = 0;
+int status = 0;
 
 // ==========================================
 // GLOBAL FUNCTIONS
@@ -63,7 +70,9 @@ void handleArmed() {
   turnOffAllLEDs();
   digitalWrite(ledPins[1], HIGH);       // Green solid
   digitalWrite(ledPins[2], HIGH);       // Blue solid
-  if (flashState) tone(BUZ_PIN, 1000);
+  if (flashState) {
+    tone(BUZ_PIN, 1000);
+  }
   else noTone(BUZ_PIN);
 }
 
@@ -92,25 +101,15 @@ void handleIdle() {
   noTone(BUZ_PIN);
 }
 
-
-// ==========================================
-// To review comments below for editing
-
-// Arduino still requires setup() to exist, and still calls it once, 
-// automatically, when the board powers on. Instead of writing a separate 
-// loop() function, we finish setup() with a standard "while (true)" loop 
-// that runs forever - this is what replaces loop(). The loop's only job
-// is to read the sensors/buttons and call the matching function above.
-// ==========================================
-
 // ==========================================
 // SETUP
 // void() setup is programmed to reset the Arduino and run once at startup. 
 // It is to reset all components on the board to OFF state
 // ==========================================
 void setup() {
-  Serial.begin(9600); // Initialize serial communication
-  for (int i = 0; i < numLeds; i++) {   // array + loop: configure every LED pin
+  Serial.begin(9600);
+
+  for (int i = 0; i < numLeds; i++) {
     pinMode(ledPins[i], OUTPUT);
   }
 
@@ -119,6 +118,45 @@ void setup() {
   pinMode(BUZ_PIN, OUTPUT);
 
   display.setBrightness(0x0f);
+
+  // Read the initial LDR value
+  int ldrValue = analogRead(LDR_PIN);
+
+  //Initial Environment Check:
+  //If dark (LDR < 500): Pauses to ask the user for a manual start via Serial input.
+  //If bright: Automatically powers on and proceeds to the main loop.
+  switch (ldrValue < 500)
+  {
+    case true:{
+      Serial.println("Do you want to force start the machine? Please input 1 for yes, 2 for no.");
+
+      input = Serial.parseInt();
+
+      while (input != 1 && input != 2) {
+        Serial.println("Invalid input. Please input 1 for yes, 2 for no.");
+        input = Serial.parseInt();
+      }
+
+      if (input == 1)
+      {
+        Serial.println("Machine will be turned on according to the user's YES input.");
+      }
+      else if (input == 2)
+      {
+        Serial.println("Machine will not be turned on according to the user's NO input.");
+      }
+
+      break;
+    }
+
+    case false:{
+      Serial.println("Sunlight detected, machine will be powered on, please press the buttons to continue.");
+
+      input = 1;
+
+      break;
+    }
+  }
 }
 
 // ==========================================
@@ -128,95 +166,77 @@ void setup() {
 // empty on purpose - the program never actually reaches it, because the
 // while(true) above never lets setup() return.
 // ==========================================
-void main() {
-  // Variable to store user input
-  int status = 0;
-  int input = 0;
+void loop() {
 
   // Check the internal clock to see how long the Arduino has been running
   unsigned long currentMillis = millis();
-  handleIdle();
 
-  // THE METRONOME: Every 250 milliseconds, flip flashState back and forth.
+  // Calculate elapsed time: If the difference between now and the last recorded time is >= 250ms
   if (currentMillis - previousMillis >= 250) {
+    
+    // 1. Reset the stopwatch: Save the exact time right now as our new starting point
     previousMillis = currentMillis;
+    
+    // 2. Toggle the heartbeat: Invert the boolean state using the NOT operator (!)
+    // (If it was TRUE, it becomes FALSE. If it was FALSE, it becomes TRUE)
     flashState = !flashState;
   }
 
-  // Read how bright the room is (Lower number = darker room)
-  int ldrValue = analogRead(LDR_PIN);
-  
-  switch (ldrValue < 500)
-  {
-    case true:{
-      Serial.println("Do you want to force start the machine? Please input 1 for yes, 2 for no.");
-      input = Serial.parseInt();
-      while (input != 1 && input != 2) {        
-          Serial.println("Invalid input. Please input 1 for yes, 2 for no.");
-          input = Serial.parseInt();
-        }
-      if (input == 1)
-        {
-          Serial.println("Machine will be turned on according to the user's YES input.");
-        }
-        else if (input == 2)
-        {
-          Serial.println("Machine will not be turned on according to the user's NO input.");
+  // Machine is allowed to run
+  if (input == 1) {
+
+    // Read current light level
+    int ldrValue2 = analogRead(LDR_PIN);
+
+    // No sunlight detected
+    if (ldrValue2 < 500) {
+        handleDarkAlert(); // Lock the system into the dark alert state
+        
+        // Only print to the Serial monitor if we just transitioned into this state
+        if (status != 1) {
+          Serial.println("Machine is not detecting any sunlight.");
+          status = 1; // Update tracking variable so this doesn't print again
         }
       }
-      break;
-      
-    case false:{
-      Serial.println("Sunlight detected, machine will be powered on, please press the buttons to continue.");
-      break;
+
+    // Sunlight detected
+    // ------------------------------------------
+    // STANDARD OPERATION: Check User Inputs
+    // ------------------------------------------
+    else {
+      // If the light just returned, print the instructions once
+      if (status != 2) {
+        Serial.println("New sunlight detected");
+        Serial.println("Press the left button to turn on the left light, press the right button to turn on the right light, or press both buttons to turn on both lights.");
+        status = 2; // Update tracking variable
+      }
+
+      // Poll the live physical state of the buttons (LOW = pressed due to INPUT_PULLUP)
+      bool leftPressed = (digitalRead(BTN_LEFT) == LOW);
+      bool rightPressed = (digitalRead(BTN_RIGHT) == LOW);
+
+      // PRIORITY LADDER: Evaluate combinations first, then single presses
+      if (leftPressed && rightPressed) {
+        handleArmed();                  // Priority 1: Both buttons held
+      }
+      else if (leftPressed) {
+        handleLeftOnly();               // Priority 2: Left button only
+      }
+      else if (rightPressed) {
+        handleRightOnly();              // Priority 3: Right button only
+      }
+      else {
+        handleIdle();                   // Priority 4 (Fallback): Nothing pressed
+      }
     }
   }
 
-  while (true) {
-    if (ldrValue < 500 && input == 1 || ldrValue >=500){
-    
-      // Read how bright the room is (Lower number = darker room)
-      int ldrValue2 = analogRead(LDR_PIN);
-
-      // LDR: Check LDR value to see if the room is dark. If it is, trigger the dark alert.
-      if (ldrValue2 < 500) {
-        handleDarkAlert(); // triggered: dark room
-        if (status != 1) {
-          Serial.println("Machine is not detecting any sunlight.");
-          status = 1;
-        }
-      }
-
-      else {      
-        if (status != 2) {
-          Serial.println("Sunlight detected, machine will be powered on, please press the buttons to continue.");
-          Serial.println("Press the left button to turn on the left light, press the right button to turn on the right light, or press both buttons to turn on both lights.");
-          status = 2;
-        }
-
-        // Read the buttons to see if either is pressed. LOW means pressed, HIGH means not pressed.
-        bool leftPressed = (digitalRead(BTN_LEFT) == LOW);
-        bool rightPressed = (digitalRead(BTN_RIGHT) == LOW);
-
-        // Check both first, or the right press gets missed
-        if (leftPressed && rightPressed) {
-          handleArmed();                  // triggered: both buttons
-        }
-        else if (leftPressed) {
-          handleLeftOnly();               // triggered: left button only
-        }
-        else if (rightPressed) {
-          handleRightOnly();              // triggered: right button only
-        }
-        else {
-          handleIdle();                   // triggered: nothing pressed
-        }
-      }
-    }
-  
-    else if (ldrValue < 500 && input == 2){
-      handleIdle();
-      return; // Exit the main loop and terminate the program if the room is dark and the user chose not to force start
-    }
+  // ==========================================
+  // PROGRAM TERMINATION
+  // If the room was dark at startup and the user input '2' (No), halt everything.
+  // ==========================================
+  else if (input == 2) {
+    handleIdle();
+    return;
   }
 }
