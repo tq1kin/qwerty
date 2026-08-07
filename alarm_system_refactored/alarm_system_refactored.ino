@@ -19,6 +19,21 @@ TM1637Display display(CLK, DIO);
 const int ledPins[] = {4, 5, 6, 7}; 
 const int numLeds = 4;
 
+// A second array containing the two button input pins.
+// buttonPins[0] = Left button, buttonPins[1] = Right button.
+// This allows both buttons to be configured and read using a loop
+// instead of repeating the same code for each physical input.
+// The array does not change the button behaviour; it only groups
+// the two related input devices together for easier processing.
+const int buttonPins[] = {BTN_LEFT, BTN_RIGHT};
+const int numButtons = 2;
+
+// Stores the latest state of each button after they are read.
+// buttonPressed[0] represents the Left button.
+// buttonPressed[1] represents the Right button.
+// These values are later used by the existing button decision logic.
+bool buttonPressed[2];
+
 // Drawing letters on a basic screen is hard. We have to tell it exactly 
 // which tiny lines to light up to make shapes that look like letters.
 const uint8_t seg_nO[] = { 0x54, 0x3F, 0x00, 0x00 }; // Draws "nO" - Not ON
@@ -114,12 +129,20 @@ void handleIdle() {
 void setup() {
   Serial.begin(9600);
 
+  // LED ARRAY + LOOP:
+  // Configure every LED stored in ledPins[] as an output.
   for (int i = 0; i < numLeds; i++) {
     pinMode(ledPins[i], OUTPUT);
   }
 
-  pinMode(BTN_LEFT, INPUT_PULLUP);
-  pinMode(BTN_RIGHT, INPUT_PULLUP);
+  // BUTTON ARRAY + LOOP:
+  // Configure every button stored inside buttonPins[] as an input.
+  // This allows the same loop to configure both Left and Right buttons.
+  // INPUT_PULLUP means LOW = pressed and HIGH = not pressed.
+  for (int i = 0; i < numButtons; i++) {
+    pinMode(buttonPins[i], INPUT_PULLUP);
+  }
+
   pinMode(BUZ_PIN, OUTPUT);
 
   display.setBrightness(0x0f);
@@ -218,9 +241,26 @@ void loop() {
         status = 2; // Update tracking variable
       }
 
-      // Poll the live physical state of the buttons (LOW = pressed due to INPUT_PULLUP)
-      bool leftPressed = (digitalRead(BTN_LEFT) == LOW);
-      bool rightPressed = (digitalRead(BTN_RIGHT) == LOW);
+      // BUTTON ARRAY + LOOP:
+      // Read every button stored inside buttonPins[] and save its current
+      // state into the matching position inside buttonPressed[].
+      //
+      // Because INPUT_PULLUP is used:
+      // LOW  = button is pressed
+      // HIGH = button is not pressed
+      //
+      // System effect:
+      // This continuously updates the Left and Right button states every
+      // time void loop() repeats. The existing decision logic below can
+      // then determine whether Left, Right, Both, or No buttons are pressed.
+      for (int i = 0; i < numButtons; i++) {
+        buttonPressed[i] = (digitalRead(buttonPins[i]) == LOW);
+      }
+
+      // Convert the array positions into easy-to-read names for the
+      // existing button decision logic below.
+      bool leftPressed = buttonPressed[0];
+      bool rightPressed = buttonPressed[1];
 
       // PRIORITY LADDER: Evaluate combinations first, then single presses
       if (leftPressed && rightPressed) {
