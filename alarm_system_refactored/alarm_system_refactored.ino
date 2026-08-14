@@ -121,6 +121,14 @@ void handleIdle() {
   noTone(BUZ_PIN);
 }
 
+void offState() {
+  display.setSegments(seg_clear); 
+  for (int i = 0; i < numLeds; i++) {   // Array + loop: flash all LEDs together
+    digitalWrite(ledPins[i], HIGH);
+  }
+  noTone(BUZ_PIN);
+}
+
 // ==========================================
 // SETUP
 // void() setup is programmed to reset the Arduino and run once at startup. 
@@ -283,7 +291,7 @@ void loop() {
   // If the room was dark at startup and the user input '2' (No), halt everything.
   // ==========================================
   else if (input == 2) {
-    handleIdle();
+    offState();
     return;
   }
 }
